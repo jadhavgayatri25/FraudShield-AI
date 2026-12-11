@@ -156,3 +156,32 @@ Developed as an academic AI & Data Science project.
 
 ### 4. Transaction History
 ![Transaction History](screenshots/history.png)
+
+
+## 🧠 Hybrid Fraud Detection Architecture
+
+FraudShield AI uses two machine learning models:
+
+### 1. Graph Neural Network (GNN)
+- Main fraud detection model.
+- Uses sender and receiver account relationships.
+- Predicts transactions involving known accounts in the training graph.
+
+### 2. Random Forest Fallback
+- Handles transactions involving unknown account IDs.
+- Uses transaction amount, transaction type, and hour.
+- Provides predictions when account relationships are unavailable.
+
+### 3. Alert Classification
+
+The system classifies transactions into three categories:
+
+- **NORMAL:** Transaction is classified as normal.
+- **RISK:** Transaction requires further investigation.
+- **FRAUD:** Transaction is classified as potentially fraudulent.
+
+### Model Limitations
+- The project uses the PaySim synthetic financial transaction dataset.
+- GNN predictions are limited to accounts available in its training graph.
+- Random Forest fallback does not use graph relationships.
+- This is an academic prototype, not a production banking fraud detection system.
