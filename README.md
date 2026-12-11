@@ -54,19 +54,21 @@ FraudShield_AI/
 │
 ├── dataset/
 ├── models/
+│   ├── gnn_model.pth
+│   ├── gnn_inference_bundle.pkl
+│   ├── fallback_model.pkl
+│   └── fallback_inference_bundle.pkl
+│
+├── screenshots/
 ├── app.py
 ├── prediction.py
-├── preprocessing.py
-├── eda.py
-├── check_dataset.py
+├── train_gnn.py
+├── train_fallback.py
 ├── train_baseline.py
+├── preprocessing.py
 ├── graph_builder.py
 ├── visualize_graph.py
-├── train_gnn.py
-├── sample_transactions.py
-├── test_predictions.py
 ├── requirements.txt
-├── .gitignore
 └── README.md
 ```
 
@@ -124,10 +126,11 @@ Node features include:
 Transaction features include amount, transaction type and hour.
 
 ## Limitations
-- Uses a sampled PaySim dataset.
-- Requires known accounts in the training graph for current inference.
-- Uses a fixed training graph rather than dynamically updating the graph for every new transaction.
-- Requires further testing on real-world transaction data before production use.
+- The project uses the synthetic PaySim financial transaction dataset.
+- The GNN model supports accounts available in its training graph.
+- Unknown account IDs are handled by the Random Forest fallback model.
+- The fallback model does not use graph relationships.
+- The system is an academic prototype and requires further real-world testing.
 
 ## Future Enhancements
 - Real-time transaction monitoring
