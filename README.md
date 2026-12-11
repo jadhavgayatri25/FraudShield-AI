@@ -142,16 +142,17 @@ Developed as an academic AI & Data Science project.
 **FraudShield AI – Detecting Financial Fraud Through Graph Intelligence.**
 
 
+
 ## 📸 Project Screenshots
 
 ### 1. Main Dashboard
-![Main Dashboard](screenshots/dashboard main.png)
+![Main Dashboard](screenshots/dashboard_main.png)
 
 ### 2. Transaction Analytics
-![Transaction Analytics](screenshot/graph.png)
+![Transaction Analytics](screenshots/graph.png)
 
 ### 3. Model Performance
-![Model Performance](screenshots/Model Performance.png)
+![Model Performance](screenshots/model_performance.png)
 
-### 4. History Stored
-![History Stored](screenshot/history.png)
+### 4. Transaction History
+![Transaction History](screenshots/history.png)
