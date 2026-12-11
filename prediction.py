@@ -1,5 +1,4 @@
 
-import os
 import joblib
 import numpy as np
 import torch
@@ -16,7 +15,7 @@ device = torch.device("cpu")
 
 
 # ==========================================
-# 2. DEFINE GNN ARCHITECTURE
+# 2. GNN MODEL ARCHITECTURE
 # ==========================================
 
 class FraudGNN(nn.Module):
@@ -28,7 +27,7 @@ class FraudGNN(nn.Module):
         self.conv2 = GCNConv(16, 16)
 
         self.classifier = nn.Sequential(
-            nn.Linear(16 + 16 + 3, 32),
+            nn.Linear(35, 32),
             nn.ReLU(),
             nn.Dropout(0.2),
             nn.Linear(32, 1)
@@ -36,14 +35,14 @@ class FraudGNN(nn.Module):
 
     def forward(self, x, edge_index, src, dst, edge_attr):
 
-        h = self.conv1(x, edge_index)
-        h = torch.relu(h)
+        x = self.conv1(x, edge_index)
+        x = torch.relu(x)
 
-        h = self.conv2(h, edge_index)
-        h = torch.relu(h)
+        x = self.conv2(x, edge_index)
+        x = torch.relu(x)
 
-        sender_embedding = h[src]
-        receiver_embedding = h[dst]
+        sender_embedding = x[src]
+        receiver_embedding = x[dst]
 
         combined = torch.cat(
             [sender_embedding, receiver_embedding, edge_attr],
@@ -54,76 +53,63 @@ class FraudGNN(nn.Module):
 
 
 # ==========================================
-# 3. LOAD SAVED MODEL AND BUNDLE
+# 3. LOAD GNN BUNDLE
 # ==========================================
 
-bundle_path = "models/gnn_inference_bundle.pkl"
-model_path = "models/gnn_model.pth"
+gnn_bundle = joblib.load(
+    "models/gnn_inference_bundle.pkl"
+)
 
-if not os.path.exists(bundle_path):
-    raise FileNotFoundError(
-        "Inference bundle missing. Run python train_gnn.py first."
-    )
+account_to_id = gnn_bundle["account_to_id"]
 
-if not os.path.exists(model_path):
-    raise FileNotFoundError(
-        "GNN model missing. Run python train_gnn.py first."
-    )
+node_features = gnn_bundle["node_features"]
 
-bundle = joblib.load(bundle_path)
+edge_index_data = gnn_bundle["edge_index"]
 
-account_to_id = bundle["account_to_id"]
+edge_scaler = gnn_bundle["edge_scaler"]
+
+
+# Read thresholds from nested dictionary
+
+alert_thresholds = gnn_bundle["alert_thresholds"]
+
+print("GNN Alert Thresholds:", alert_thresholds)
+
+NORMAL_THRESHOLD = float(
+    alert_thresholds["normal"]
+)
+
+FRAUD_THRESHOLD = float(
+    alert_thresholds["fraud"]
+)
+
+
+# ==========================================
+# 4. PREPARE GNN TENSORS
+# ==========================================
 
 x = torch.tensor(
-    bundle["node_features"],
+    node_features,
     dtype=torch.float32,
     device=device
 )
 
 edge_index = torch.tensor(
-    bundle["edge_index"],
+    edge_index_data,
     dtype=torch.long,
     device=device
 )
 
-edge_scaler = bundle["edge_scaler"]
-
 
 # ==========================================
-# 4. LOAD NEW ALERT THRESHOLDS
-# ==========================================
-
-thresholds = bundle["alert_thresholds"]
-
-NORMAL_THRESHOLD = float(thresholds["normal"])
-FRAUD_THRESHOLD = float(thresholds["fraud"])
-
-print("\nFraudShield AI Alert Thresholds")
-print("--------------------------------")
-
-print(
-    f"NORMAL: Below {NORMAL_THRESHOLD * 100:.2f}%"
-)
-
-print(
-    f"RISK: {NORMAL_THRESHOLD * 100:.2f}% "
-    f"to below {FRAUD_THRESHOLD * 100:.2f}%"
-)
-
-print(
-    f"FRAUD: {FRAUD_THRESHOLD * 100:.2f}% and above"
-)
-
-
-# ==========================================
-# 5. LOAD TRAINED GNN
+# 5. LOAD GNN MODEL
 # ==========================================
 
 model = FraudGNN().to(device)
 
 model.load_state_dict(
     torch.load(
-        model_path,
+        "models/gnn_model.pth",
         map_location=device,
         weights_only=True
     )
@@ -131,9 +117,36 @@ model.load_state_dict(
 
 model.eval()
 
+print("GNN Model Loaded Successfully!")
+
 
 # ==========================================
-# 6. CLASSIFY TRANSACTION
+# 6. LOAD RANDOM FOREST FALLBACK
+# ==========================================
+
+fallback_model = joblib.load(
+    "models/fallback_model.pkl"
+)
+
+fallback_bundle = joblib.load(
+    "models/fallback_inference_bundle.pkl"
+)
+
+FALLBACK_NORMAL_THRESHOLD = float(
+    fallback_bundle["normal_threshold"]
+)
+
+FALLBACK_FRAUD_THRESHOLD = float(
+    fallback_bundle["fraud_threshold"]
+)
+
+fallback_type_mapping = fallback_bundle["type_mapping"]
+
+print("Fallback Random Forest Loaded Successfully!")
+
+
+# ==========================================
+# 7. GNN CLASSIFICATION
 # ==========================================
 
 def classify_transaction(probability):
@@ -149,7 +162,23 @@ def classify_transaction(probability):
 
 
 # ==========================================
-# 7. PREDICT TRANSACTION
+# 8. FALLBACK CLASSIFICATION
+# ==========================================
+
+def classify_fallback_transaction(probability):
+
+    if probability < FALLBACK_NORMAL_THRESHOLD:
+        return "NORMAL"
+
+    elif probability < FALLBACK_FRAUD_THRESHOLD:
+        return "RISK"
+
+    else:
+        return "FRAUD"
+
+
+# ==========================================
+# 9. PREDICT TRANSACTION
 # ==========================================
 
 def predict_transaction(
@@ -163,20 +192,18 @@ def predict_transaction(
     sender = str(sender).strip()
     receiver = str(receiver).strip()
 
-    if sender not in account_to_id:
-        raise ValueError(
-            "Unknown sender account in training graph."
-        )
+    amount = float(amount)
+    hour = int(hour)
 
-    if receiver not in account_to_id:
-        raise ValueError(
-            "Unknown receiver account in training graph."
-        )
+    if not np.isfinite(amount) or amount < 0:
+        raise ValueError("Invalid transaction amount.")
 
-    if amount < 0 or not 0 <= hour <= 23:
-        raise ValueError(
-            "Invalid transaction amount or hour."
-        )
+    if not 0 <= hour <= 23:
+        raise ValueError("Hour must be between 0 and 23.")
+
+    transaction_type = str(
+        transaction_type
+    ).strip().upper()
 
     type_mapping = {
         "CASH_IN": 0,
@@ -189,7 +216,43 @@ def predict_transaction(
     if transaction_type not in type_mapping:
         raise ValueError("Invalid transaction type.")
 
+    # Check whether both accounts exist in GNN graph
+
+    known_accounts = (
+        sender in account_to_id
+        and receiver in account_to_id
+    )
+
+    # ======================================
+    # UNKNOWN ACCOUNTS - RANDOM FOREST
+    # ======================================
+
+    if not known_accounts:
+
+        raw_features = np.array([[
+            np.log1p(amount),
+            fallback_type_mapping[transaction_type],
+            hour
+        ]])
+
+        probability = float(
+            fallback_model.predict_proba(
+                raw_features
+            )[0][1]
+        )
+
+        alert = classify_fallback_transaction(
+            probability
+        )
+
+        return probability, alert
+
+    # ======================================
+    # KNOWN ACCOUNTS - GNN
+    # ======================================
+
     sender_id = account_to_id[sender]
+
     receiver_id = account_to_id[receiver]
 
     raw_features = np.array([[
@@ -230,7 +293,9 @@ def predict_transaction(
             edge_attr
         )
 
-        probability = torch.sigmoid(output).item()
+        probability = torch.sigmoid(
+            output
+        ).item()
 
     alert = classify_transaction(probability)
 
@@ -238,36 +303,35 @@ def predict_transaction(
 
 
 # ==========================================
-# 8. TEST PREDICTION
+# 10. TEST BOTH MODELS
 # ==========================================
 
 if __name__ == "__main__":
 
-    print("\nFraudShield AI - GNN Prediction System")
-    print("-------------------------------------")
+    print("\n========== GNN TEST ==========")
 
-    accounts = list(account_to_id.keys())
+    known_accounts = list(account_to_id.keys())
 
-    sender = accounts[0]
-    receiver = accounts[1]
+    if len(known_accounts) >= 2:
 
-    probability, alert = predict_transaction(
-        sender=sender,
-        receiver=receiver,
-        amount=5000,
-        transaction_type="TRANSFER",
-        hour=14
+        result = predict_transaction(
+            known_accounts[0],
+            known_accounts[1],
+            5000,
+            "TRANSFER",
+            14
+        )
+
+        print("Known Account Result:", result)
+
+    print("\n========== FALLBACK TEST ==========")
+
+    result = predict_transaction(
+        "NEW_SENDER_001",
+        "NEW_RECEIVER_001",
+        5000,
+        "TRANSFER",
+        14
     )
 
-    print("\nTransaction Details")
-
-    print("Sender:", sender)
-    print("Receiver:", receiver)
-    print("Amount: ₹5000")
-    print("Transaction Type: TRANSFER")
-
-    print(
-        f"Fraud Probability: {probability * 100:.2f}%"
-    )
-
-    print("Alert:", alert)
+    print("Unknown Account Result:", result)
