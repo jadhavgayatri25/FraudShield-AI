@@ -140,3 +140,18 @@ Transaction features include amount, transaction type and hour.
 Developed as an academic AI & Data Science project.
 
 **FraudShield AI – Detecting Financial Fraud Through Graph Intelligence.**
+
+
+## 📸 Project Screenshots
+
+### 1. Main Dashboard
+![Main Dashboard](screenshots/dashboard main.png)
+
+### 2. Transaction Analytics
+![Transaction Analytics](screenshot/graph.png)
+
+### 3. Model Performance
+![Model Performance](screenshots/Model Performance.png)
+
+### 4. History Stored
+![History Stored](screenshot/history.png)
