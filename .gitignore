@@ -1,0 +1,22 @@
+
+# Python environment
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Dataset files
+dataset/*.csv
+dataset/*.graphml
+
+# Backup models
+models/*_backup.*
+
+# Temporary files
+*.log
+.DS_Store
